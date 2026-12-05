@@ -35,7 +35,7 @@ export interface GraphNode {
   id: string
   type: string
   content: string
-  status?: string
+  status?: string | undefined
   parents: string[]
   /** Monotonic revision number; 1 on creation. */
   v: number

@@ -26,7 +26,7 @@ export interface StepInfo {
   /** Model-visible characters in the original step. */
   chars: number
   /** Summary note while folded. */
-  folded?: string
+  folded?: string | undefined
 }
 
 /** Step index state: labels in log order. */

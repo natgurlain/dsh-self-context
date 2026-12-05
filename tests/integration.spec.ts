@@ -10,7 +10,7 @@ import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { createUserMessage, type GenerateOptions, type Message } from '@deepseek-ai/dsh-llm'
+import { createUserMessage, type GenerateOptions } from '@deepseek-ai/dsh-llm'
 import { foldSurface, Session, type SessionId } from '@deepseek-ai/dsh-session'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
@@ -27,7 +27,7 @@ async function harness(adapter: MockAdapter): Promise<Context> {
   const ctx = new Context()
   contexts.push(ctx)
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(SelfContext, {})
+  await ctx.plugin(SelfContext, {} as SelfContext.Config)
   await ctx.plugin(AgentLoop, { agents: [] })
   ctx.tools.register(defineTool({
     name: 'read_log',
@@ -57,8 +57,8 @@ async function say(ctx: Context, agent: Agent, text: string): Promise<void> {
   await done
 }
 
-function text(messages: readonly Message[]): string {
-  return JSON.stringify(messages)
+function text(value: unknown): string {
+  return JSON.stringify(value)
 }
 
 function toolResults(agent: Agent, name: string): string[] {
