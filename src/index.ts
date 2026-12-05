@@ -16,7 +16,7 @@ import Schema from '@deepseek-ai/schemastery'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-system-prompt'
-import { defineTool, ToolArgsError, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
+import { defineTool, ToolArgsError } from '@deepseek-ai/dsh-tools'
 import { applyGraphOps, cloneGraph, GRAPH_OPS, type GraphOpInput, type GraphState, serializeGraph } from './graph.ts'
 import { parseStepLabel, selfContextProjections, type StepRef, stepLabel } from './projection.ts'
 import { GRAPH_CONTEXT_HEADER, PROTOCOL } from './prompt.ts'
@@ -63,8 +63,31 @@ export const Config: Schema<Config> = Schema.object({
 })
 
 function requireSession(exec: { agent?: { session: Session } }, tool: string): Session {
-  if (exec.agent === undefined) throw new ToolContextUnavailableError(`${tool} requires an owning agent session`)
+  if (exec.agent === undefined) throw new ToolArgsError([`${tool} can only be called by an agent with a session`])
   return exec.agent.session
+}
+
+/** The projection-registry surface shared by dsh 0.2.2 (sync disposer) and 0.2.3+ (awaitable handle). */
+interface ProjectionRegistry {
+  register(definition: unknown): unknown
+  stateOf(session: Session, key: string): unknown
+}
+
+/**
+ * Register a host-only projection unit and return a reader for its state.
+ * dsh 0.2.2 returns a disposer and 0.2.3 an awaitable handle; both expose
+ * `stateOf(session, key)`, so the reader uses that.
+ * @param ctx - plugin context.
+ * @param definition - projection unit.
+ * @returns a state reader that falls back to the empty state.
+ */
+async function registerUnit<S>(
+  ctx: Context,
+  definition: { key: string; init: () => S; apply: (state: S, event: never) => S; stateSchema: unknown; stateVersion: number },
+): Promise<(session: Session) => S> {
+  const registry = ctx.sessionProjections as unknown as ProjectionRegistry
+  await registry.register(definition)
+  return session => (registry.stateOf(session, definition.key) as S | undefined) ?? definition.init()
 }
 
 function formatK(chars: number): string {
@@ -103,14 +126,14 @@ export function renderStepList(steps: StepsState, onSurface: ReadonlySet<number>
 export async function apply(ctx: Context, config: Config): Promise<void> {
   for (const projection of selfContextProjections) ctx.sessions.registerMessageProjection(projection)
 
-  const graphs = await ctx.sessionProjections.register<'selfContext.graph', GraphState>({
+  const graphOf = await registerUnit<GraphState>(ctx, {
     key: 'selfContext.graph',
     stateSchema: graphStateSchema,
     init: emptyGraph,
     apply: applyGraphEvent,
     stateVersion: 1,
   })
-  const stepIndex = await ctx.sessionProjections.register<'selfContext.steps', StepsState>({
+  const stepsOf = await registerUnit<StepsState>(ctx, {
     key: 'selfContext.steps',
     stateSchema: stepsStateSchema,
     init: emptySteps,
@@ -129,7 +152,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       interpolate: false,
       text: ({ session }) => {
         if (session === undefined) return ''
-        const graph = serializeGraph(graphs.stateOf(session))
+        const graph = serializeGraph(graphOf(session))
         return graph === '' ? '' : `${GRAPH_CONTEXT_HEADER}\n${graph}`
       },
     })
@@ -178,7 +201,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     execute(args, exec) {
       const session = requireSession(exec, GRAPH_TOOL)
       if (args.ops.length === 0) throw new ToolArgsError(['ops must contain at least one operation'])
-      const draft = cloneGraph(graphs.stateOf(session))
+      const draft = cloneGraph(graphOf(session))
       const { applied, errors } = applyGraphOps(draft, args.ops as GraphOpInput[], config)
       if (applied.length > 0) session.append('self-context/graph', { ops: applied })
       const nodes = Object.values(draft.nodes).filter(node => !node.removed).length
@@ -200,7 +223,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
     execute(args, exec) {
       const session = requireSession(exec, HISTORY_TOOL)
-      const index = stepIndex.stateOf(session)
+      const index = stepsOf(session)
       const onSurface = new Set<number>(session.surface.nodes)
       if (args.op === 'list') return Promise.resolve(renderStepList(index, onSurface))
 
