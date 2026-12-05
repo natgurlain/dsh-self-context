@@ -94,10 +94,13 @@ describe('dsh-self-context through the agent loop', () => {
 
     await say(ctx, agent, 'Why do requests time out?')
 
-    // The protocol is in the system prompt and the graph reaches the model as session context.
+    // The protocol is in the system prompt. Within a turn, each context_graph result
+    // carries the current graph with its ids (runtime context refreshes per turn).
     expect(text(seen[0]!.messages)).toContain('Context self-management')
-    expect(text(seen[1]!.messages)).toContain('Find why requests time out')
-    expect(text(seen[3]!.messages)).toContain('pool exhausted at 30s')
+    const graphResults = toolResults(agent, 'context_graph')
+    expect(graphResults[0]).toContain('<node id="g" type="goal">Find why requests time out</node>')
+    expect(graphResults[1]).toContain('<node id="f1" type="finding" parents="g">app.log: pool exhausted at 30s</node>')
+    expect(text(seen[3]!.messages)).toContain('<node id=\\"f1\\"')
 
     // list reports step labels and sizes; the invalid fold is rejected without side effects.
     const [list] = toolResults(agent, 'context_history')
@@ -115,6 +118,8 @@ describe('dsh-self-context through the agent loop', () => {
     expect(afterFold).toContain('pool exhausted at 30s')
 
     await say(ctx, agent, 'Show me the raw log again.')
+    // The next turn re-admits runtime context with the graph.
+    expect(text(seen[7]!.messages)).toContain(SelfContext.GRAPH_CONTEXT_HEADER)
     expect(text(seen[8]!.messages)).toContain('SECRET-MARKER')
     expect(text(seen[8]!.messages)).not.toContain('[Folded step 1.2]')
   })

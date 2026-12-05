@@ -26,7 +26,7 @@ import {
 
 export * from './graph.ts'
 export * from './projection.ts'
-export { PROTOCOL } from './prompt.ts'
+export { GRAPH_CONTEXT_HEADER, PROTOCOL } from './prompt.ts'
 
 export const name = 'self-context'
 export const inject = ['tools', 'sessions', 'sessionProjections', 'systemPrompt']
@@ -190,12 +190,16 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           applied: { type: 'integer', required: true },
           nodes: { type: 'integer', required: true },
           errors: { type: 'array', required: true, items: { type: 'string' } },
+          graph: { type: 'string', required: true },
         },
       },
+      // Runtime context is refreshed only when a user message is admitted, so within
+      // a long turn this result is how the model sees the current graph and its ids.
       render: (_args, value) => [{
         type: 'text',
         text: `Graph updated: ${value.applied} change(s) applied, ${value.nodes} live node(s).`
-          + (value.errors.length > 0 ? `\nProblems:\n- ${value.errors.join('\n- ')}` : ''),
+          + (value.errors.length > 0 ? `\nProblems:\n- ${value.errors.join('\n- ')}` : '')
+          + (value.graph === '' ? '' : `\nCurrent graph:\n${value.graph}`),
       }],
     },
     execute(args, exec) {
@@ -205,7 +209,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       const { applied, errors } = applyGraphOps(draft, args.ops as GraphOpInput[], config)
       if (applied.length > 0) session.append('self-context/graph', { ops: applied })
       const nodes = Object.values(draft.nodes).filter(node => !node.removed).length
-      return Promise.resolve({ applied: applied.length, nodes, errors })
+      return Promise.resolve({ applied: applied.length, nodes, errors, graph: serializeGraph(draft) })
     },
     presentCall: args => ({ card: 'generic', title: 'Update working graph', kind: 'other', rawInput: args.ops }),
   }))

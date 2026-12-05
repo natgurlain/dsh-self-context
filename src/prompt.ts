@@ -10,7 +10,7 @@ export const PROTOCOL = `# Context self-management
 You manage your own context with two tools. Nothing is trimmed for you until the model window is about to overflow, so keep the context lean yourself.
 
 ## Working graph (context_graph)
-Alongside the conversation you keep a working graph. It is shown to you as session context whenever it changes and survives when older turns are folded or compacted. It is yours: record what you have established and the lines of work you are pursuing.
+Alongside the conversation you keep a working graph. Every context_graph result shows the current graph with its node ids, and the graph is shown again as session context at the start of each turn; it survives when older steps are folded or compacted. It is yours: record what you have established and the lines of work you are pursuing.
 - Ops: add / edit / link / remove. Types, statuses and wording are yours to choose; typical types are goal, subgoal, finding, hypothesis, plan, lead, deadend, answer. Omit an id on add to get one generated.
 - After a result that bears on the task, add ONE node stating what you established and where (file:line, command, document id, URL). Do not narrate actions you are about to take.
 - Record dead ends too (what you tried and why it failed) so you do not repeat them once the steps that showed them are gone.
