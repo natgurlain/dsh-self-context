@@ -1,0 +1,37 @@
+{
+  "name": "dsh-self-context",
+  "version": "0.1.0",
+  "description": "Self-Context (arXiv:2612.01681) for DeepSeek Harness: a working graph plus reversible fold/unfold of the agent's own history",
+  "keywords": ["dsh-plugin", "deepseek-harness", "context-management", "self-context"],
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/index.d.ts",
+  "exports": {
+    ".": { "types": "./lib/index.d.ts", "default": "./lib/index.js" },
+    "./projection": { "types": "./lib/projection.d.ts", "default": "./lib/projection.js" },
+    "./package.json": "./package.json"
+  },
+  "files": ["lib", "src", "cordis.patch.yml"],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepare": "tsc -p tsconfig.build.json"
+  },
+  "engines": { "dsh": ">=0.2.3-alpha.3 <0.3.0" },
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } },
+  "dependencies": {
+    "zod": "4.6.6"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*",
+    "@deepseek-ai/schemastery": "*",
+    "@deepseek-ai/dsh-llm": "*",
+    "@deepseek-ai/dsh-session": "*",
+    "@deepseek-ai/dsh-session-projection": "*",
+    "@deepseek-ai/dsh-system-prompt": "*",
+    "@deepseek-ai/dsh-tools": "*"
+  },
+  "devDependencies": {
+    "typescript": "^6.0.3"
+  }
+}

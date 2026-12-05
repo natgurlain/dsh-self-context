@@ -1,0 +1,11 @@
+# Inserts the Self-Context plugin into any profile that lists this bundle.
+# Override the config from your profile's cordis.patch.yml by row id.
+- insert:
+    - id: self-context
+      name: dsh-self-context
+      config:
+        instructions: true
+        showGraph: true
+        maxNodes: 200
+        maxNodeContentChars: 1000
+        maxSummaryChars: 400

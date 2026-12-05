@@ -1,0 +1,95 @@
+# dsh-self-context
+
+[Self-Context](https://github.com/XMUDeepLIT/Self-Context) ([arXiv:2612.01681](https://arxiv.org/abs/2612.01681)) for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness): the agent keeps a **working graph** of what it has established and **folds** finished steps of its own history into one-line notes, with **lossless unfold**.
+
+The original project is a gateway (an HTTP proxy) placed between a harness and the model. This plugin moves the same idea into dsh. It runs inside the agent, so you don't need a proxy, and dsh's session log stays the record of everything the model saw.
+
+## How it works
+
+```text
+DeepSeek model  ⇄  dsh agent loop
+                      │ tool calls          ▲ derived request (system + history + runtime context)
+                      ▼                     │
+              ┌─────────── dsh-self-context ───────────┐
+              │ context_graph   → self-context/graph    │  G_t: working graph (projection unit)
+              │ context_history → self-context/fold     │  F_t: critical history
+              │                   self-context/unfold   │
+              │ message projections (fold / unfold)     │  rewrite what the model sees, never the log
+              │ prompt section + runtime context        │  protocol + current graph
+              └─────────────────────────────────────────┘
+                      │ append-only events
+                      ▼
+                 Session log  (raw history H_t, never rewritten)
+```
+
+| Paper | In dsh |
+|---|---|
+| Graph management 𝒢 (`<node op="add/edit/link/remove">`) | `context_graph` tool. Ops are logged as `self-context/graph` and folded by a Session projection unit. The graph is shown as dynamic runtime context, which dsh re-sends when it changes and restores after compaction. |
+| History management 𝒯 (`<node op="fold/unfold" turns="k">`) | `context_history` tool (`list`, `fold`, `unfold`). A whole step (one model call, its reasoning, tool calls and paired results) becomes a summary note. Folds are `@messageProjection` events, like dsh's own image-offload plugin. |
+| Native history H_t kept for lossless unfold | The session log is append-only. Unfold re-projects the original logged messages. |
+| c_t = F_t ⊕ G_t | dsh derives each request as projected history plus the latest runtime-context snapshot holding the graph. |
+
+Steps are labelled `turn.step`, so `3.2` means the second model call of the third turn. `context_history list` shows each step's label, size, tool calls and fold status.
+
+What the model sees after a fold:
+
+```text
+assistant: [Folded step 1.2] read app.log: pool exhausted -> f1 [Original text, reasoning, tool calls and results hidden. Restore with context_history op="unfold" steps=["1.2"].]
+           + tool-call blocks kept with arguments "{}" so call/result pairing stays valid
+tool:      [Result folded into step 1.2.]
+```
+
+## Install
+
+```sh
+dsh plugin --profile <profile> add ./dsh-self-context      # or a tarball from `npm pack`
+dsh --profile <profile> --dump-config                       # shows a "# == dsh-self-context" layer
+dsh --profile <profile> web
+```
+
+To try it from a dsh source checkout without installing, add a patch file:
+
+```yaml
+- insert:
+    - id: self-context
+      name: '/absolute/path/to/dsh-self-context/src/index.ts'
+```
+
+```sh
+pnpm dsh web --patch ./self-context.patch.yml
+```
+
+## Configuration
+
+| Field | Default | Meaning |
+|---|---|---|
+| `instructions` | `true` | Add the Self-Context protocol to the system prompt. Set to `false` if your persona already explains it. |
+| `instructionsOrder` | `9000` | System-prompt section order. |
+| `showGraph` | `true` | Show the working graph as `required` runtime context. |
+| `graphContextOrder` | `9000` | Runtime-context order. |
+| `maxNodeContentChars` | `1000` | Characters kept per node. |
+| `maxNodes` | `200` | Live node cap; `add` beyond it is rejected with a message to the model. |
+| `maxSummaryChars` | `400` | Fold summary cap, the same as the paper's 400. |
+
+## Behaviour and limits
+
+- **Folds are validated twice.** The tool rejects unknown, running, already-folded or duplicate steps with a message to the model. The projection re-validates each fold before Session commits it, so a bad event can't enter the log.
+- **Replay, resume and fork** rebuild the same view from the log. Detached readers pass `selfContextProjections` (exported from `dsh-self-context/projection`) to `foldSurface()`. If the plugin is unloaded, readers see the raw history, so no data is lost.
+- **Prompt cache.** Changing an old message ends DeepSeek cache reuse from that point, which is the same trade-off as in the paper. Folding big, finished outputs in batches costs less than folding one step at a time.
+- **Graph snapshots.** Each graph change appends a fresh runtime-context snapshot, and earlier snapshots stay in history marked as superseded. Compaction clears them.
+- **Thinking replay.** Folded assistant messages drop their reasoning blocks and the DeepSeek `replayState` signatures for them. Tool-call ids and names are kept.
+- **Compaction.** `dsh-compaction-basic` still runs as a backstop when the window fills. Steps it summarizes leave the surface and can no longer be unfolded.
+- **Image offload.** Unfolding a step whose tool results had images offloaded earlier brings back the original images. The image-offload plugin will offload them again if the route needs it.
+
+## Development
+
+The tests run inside a dsh source checkout, against the real agent loop with a scripted model:
+
+```sh
+cp -R dsh-self-context <deepseek-harness>/packages/self-context/self-context
+cd <deepseek-harness> && pnpm install && pnpm vitest run packages/self-context/self-context
+```
+
+## Credits
+
+The protocol text and graph semantics are adapted from [XMUDeepLIT/Self-Context](https://github.com/XMUDeepLIT/Self-Context) (Apache-2.0); please cite the paper. DeepSeek Harness is MIT-licensed.

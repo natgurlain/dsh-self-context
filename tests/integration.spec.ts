@@ -1,0 +1,155 @@
+/**
+ * Full agent-loop integration: a scripted model drives the real plugin through
+ * the production dsh AgentLoop. Only the model is mocked; tools, session log,
+ * projections, prompt assembly and request derivation are shipping code.
+ */
+
+import { afterEach, describe, expect, it } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
+import AgentLoop from '@deepseek-ai/dsh-agent-loop'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import { createUserMessage, type GenerateOptions, type Message } from '@deepseek-ai/dsh-llm'
+import { foldSurface, Session, type SessionId } from '@deepseek-ai/dsh-session'
+import { defineTool } from '@deepseek-ai/dsh-tools'
+import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
+import * as SelfContext from '../src/index.ts'
+
+const BIG = `LOG-LINE ${'x'.repeat(4000)} SECRET-MARKER`
+
+const contexts: Context[] = []
+afterEach(async () => {
+  await Promise.all(contexts.splice(0).map(ctx => ctx.fiber.dispose()))
+})
+
+async function harness(adapter: MockAdapter): Promise<Context> {
+  const ctx = new Context()
+  contexts.push(ctx)
+  await mountAgentLoopTestDependencies(ctx)
+  await ctx.plugin(SelfContext, {})
+  await ctx.plugin(AgentLoop, { agents: [] })
+  ctx.tools.register(defineTool({
+    name: 'read_log',
+    description: 'Return a large log.',
+    parameters: { path: { type: 'string', required: true } },
+    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+    execute: () => Promise.resolve(BIG),
+  }))
+  ctx.llm.registerAdapter(['mock'], adapter)
+  return ctx
+}
+
+function idle(ctx: Context, agent: Agent): Promise<void> {
+  return new Promise((resolve) => {
+    const dispose = ctx.on('agent/status', ({ agent: subject, status }) => {
+      if (subject === agent && status === 'idle') {
+        dispose()
+        resolve()
+      }
+    })
+  })
+}
+
+async function say(ctx: Context, agent: Agent, text: string): Promise<void> {
+  const done = idle(ctx, agent)
+  agent.followup(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }))
+  await done
+}
+
+function text(messages: readonly Message[]): string {
+  return JSON.stringify(messages)
+}
+
+function toolResults(agent: Agent, name: string): string[] {
+  const events = agent.session.snapshotEvents()
+  const ids = new Set(events.flatMap(e => e.type === 'tool/call' && e.data.name === name ? [e.data.callId] : []))
+  return events.flatMap(e => e.type === 'tool/result' && ids.has(e.data.message.toolCallId)
+    ? [e.data.message.content.map(b => b.type === 'text' ? b.text : '').join('')]
+    : [])
+}
+
+describe('dsh-self-context through the agent loop', () => {
+  it('keeps a working graph, folds a finished step losslessly and unfolds it', async () => {
+    const seen: GenerateOptions[] = []
+    const capture = (chunks: ReturnType<typeof textResponse>) => (options: GenerateOptions) => {
+      seen.push(options)
+      return chunks
+    }
+    const adapter = new MockAdapter([
+      // turn 1
+      capture(toolCallResponse('c1', 'context_graph', { ops: [{ op: 'add', id: 'g', type: 'goal', content: 'Find why requests time out' }] })),
+      capture(toolCallResponse('c2', 'read_log', { path: '/var/log/app.log' })),
+      capture(toolCallResponse('c3', 'context_graph', { ops: [{ op: 'add', type: 'finding', parents: ['g'], content: 'app.log: pool exhausted at 30s' }] })),
+      capture(toolCallResponse('c4', 'context_history', { op: 'list' })),
+      capture(toolCallResponse('c5', 'context_history', { op: 'fold', steps: ['1.2', '1.9'], summary: 'x' })),
+      capture(toolCallResponse('c6', 'context_history', { op: 'fold', steps: ['1.2'], summary: 'read app.log: pool exhausted -> f1' })),
+      capture(textResponse('Pool exhaustion causes the timeouts.')),
+      // turn 2
+      capture(toolCallResponse('c7', 'context_history', { op: 'unfold', steps: ['1.2'] })),
+      capture(textResponse('Raw log restored.')),
+    ])
+    const ctx = await harness(adapter)
+    const agent = await ctx.agentLoop.create(brandString<SessionId>('sc-it'), { provider: 'mock', model: 'mock' })
+
+    await say(ctx, agent, 'Why do requests time out?')
+
+    // The protocol is in the system prompt and the graph reaches the model as session context.
+    expect(text(seen[0]!.messages)).toContain('Context self-management')
+    expect(text(seen[1]!.messages)).toContain('Find why requests time out')
+    expect(text(seen[3]!.messages)).toContain('pool exhausted at 30s')
+
+    // list reports step labels and sizes; the invalid fold is rejected without side effects.
+    const [list] = toolResults(agent, 'context_history')
+    expect(list).toMatch(/^1\.2 {2}4\.\dk chars {2}read_log/m)
+    expect(toolResults(agent, 'context_history')[1]).toContain('step 1.9 is not in context')
+
+    // After the fold the big output is gone from the request but kept in the log.
+    const afterFold = text(seen[6]!.messages)
+    expect(text(seen[5]!.messages)).toContain('SECRET-MARKER')
+    expect(afterFold).not.toContain('SECRET-MARKER')
+    expect(afterFold).toContain('[Folded step 1.2] read app.log: pool exhausted -> f1')
+    expect(afterFold).toContain('[Result folded into step 1.2.]')
+    expect(text(agent.session.snapshotEvents())).toContain('SECRET-MARKER')
+    // The graph still holds the finding.
+    expect(afterFold).toContain('pool exhausted at 30s')
+
+    await say(ctx, agent, 'Show me the raw log again.')
+    expect(text(seen[8]!.messages)).toContain('SECRET-MARKER')
+    expect(text(seen[8]!.messages)).not.toContain('[Folded step 1.2]')
+  })
+
+  it('reconstructs folds on resume and in detached replay', async () => {
+    const adapter = new MockAdapter([
+      toolCallResponse('c1', 'read_log', { path: 'a' }),
+      toolCallResponse('c2', 'context_history', { op: 'fold', steps: ['1.1'], summary: 'read a: nothing useful' }),
+      textResponse('done'),
+    ])
+    const ctx = await harness(adapter)
+    const agent = await ctx.agentLoop.create(brandString<SessionId>('sc-replay'), { provider: 'mock', model: 'mock' })
+    await say(ctx, agent, 'go')
+
+    const events = agent.session.snapshotEvents()
+    const live = agent.session.deriveMessages()
+    expect(text(live)).not.toContain('SECRET-MARKER')
+
+    const resumed = Session.create(brandString<SessionId>('resumed'), events, undefined, undefined, [...SelfContext.selfContextProjections])
+    expect(resumed.deriveMessages()).toEqual(live)
+    const fold = foldSurface(events, [...SelfContext.selfContextProjections])
+    expect(text([...fold.projectedMessages.values()])).toContain('[Folded step 1.1] read a: nothing useful')
+    // Without the plugin a reader sees the raw history, so disabling it never loses data.
+    expect(text([...foldSurface(events, []).projectedMessages.values()])).not.toContain('[Folded step')
+  })
+
+  it('rejects folding the running step and needs an agent session', async () => {
+    const adapter = new MockAdapter([
+      toolCallResponse('c1', 'context_history', { op: 'fold', steps: ['1.1'], summary: 'self' }),
+      textResponse('ok'),
+    ])
+    const ctx = await harness(adapter)
+    const agent = await ctx.agentLoop.create(brandString<SessionId>('sc-self'), { provider: 'mock', model: 'mock' })
+    await say(ctx, agent, 'go')
+    expect(toolResults(agent, 'context_history')[0]).toContain('step 1.1 is still running')
+    expect(agent.session.snapshotEvents().some(e => e.type === 'self-context/fold')).toBe(false)
+  })
+})
