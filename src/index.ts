@@ -18,7 +18,7 @@ import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import { defineTool, ToolArgsError } from '@deepseek-ai/dsh-tools'
-import { applyGraphOps, cloneGraph, GRAPH_OPS, type GraphOpInput, type GraphState, serializeGraph } from './graph.ts'
+import { applyGraphOps, cloneGraph, getNode, GRAPH_OPS, type GraphState, readGraphOps, serializeGraph } from './graph.ts'
 import { parseStepLabel, selfContextProjections, type StepRef, stepLabel } from './projection.ts'
 import { GRAPH_CONTEXT_HEADER, PROTOCOL } from './prompt.ts'
 import {
@@ -168,21 +168,27 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       + 'It stays visible after old steps are folded or compacted. Send only the changes.',
     parameters: {
       ops: {
-        type: 'array',
         required: true,
         description: 'Changes to apply in order.',
-        items: {
-          type: 'object',
-          additionalProperties: false,
-          properties: {
-            op: { type: 'string', required: true, enum: [...GRAPH_OPS], description: 'add | edit | link | remove' },
-            id: { type: 'string', description: 'Node id, e.g. "f3". Optional on add (generated); required otherwise.' },
-            type: { type: 'string', description: 'goal, subgoal, finding, hypothesis, plan, lead, deadend, answer, …' },
-            content: { type: 'string', description: 'One line: what was established and where (file:line, command, URL).' },
-            status: { type: 'string', description: 'e.g. pending, active, done, failed.' },
-            parents: { type: 'array', items: { type: 'string' }, description: 'Ids this node rests on (add, link).' },
+        // Some models send the array as a JSON string; readGraphOps accepts both.
+        oneOf: [
+          {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                op: { type: 'string', enum: [...GRAPH_OPS], description: 'add | edit | link | remove. Omitted: edit when the id exists, otherwise add.' },
+                id: { type: 'string', description: 'Node id, e.g. "f3". Optional on add (generated); required otherwise.' },
+                type: { type: 'string', description: 'goal, subgoal, finding, hypothesis, plan, lead, deadend, answer, …' },
+                content: { type: 'string', description: 'One line: what was established and where (file:line, command, URL).' },
+                status: { type: 'string', description: 'e.g. pending, active, done, failed.' },
+                parents: { type: 'array', items: { type: 'string' }, description: 'Ids this node rests on (add, link).' },
+              },
+            },
           },
-        },
+          { type: 'string', description: 'The same array as JSON text.' },
+        ],
       },
     },
     output: {
@@ -207,14 +213,16 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     },
     execute(args, exec) {
       const session = requireSession(exec, GRAPH_TOOL)
-      if (args.ops.length === 0) throw new ToolArgsError(['ops must contain at least one operation'])
       const draft = cloneGraph(graphOf(session))
-      const { applied, errors } = applyGraphOps(draft, args.ops as GraphOpInput[], config)
+      const { ops, problems } = readGraphOps(args.ops, id => getNode(draft, id)?.removed === false)
+      if (problems.length > 0) throw new ToolArgsError(problems)
+      if (ops.length === 0) throw new ToolArgsError(['ops must contain at least one operation'])
+      const { applied, errors } = applyGraphOps(draft, ops, config)
       if (applied.length > 0) session.append('self-context/graph', { ops: applied })
       const nodes = Object.values(draft.nodes).filter(node => !node.removed).length
       return Promise.resolve({ applied: applied.length, nodes, errors, graph: serializeGraph(draft) })
     },
-    presentCall: args => ({ card: 'generic', title: 'Update working graph', kind: 'other', rawInput: args.ops }),
+    presentCall: args => ({ card: 'generic', title: 'Update working graph', kind: 'other', rawInput: readGraphOps(args.ops).ops }),
   }))
 
   ctx.tools.register(defineTool({

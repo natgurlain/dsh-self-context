@@ -20,6 +20,49 @@ export interface GraphOpInput {
   parents?: string[]
 }
 
+/**
+ * Read the `ops` a model sent, repairing the two shapes seen from real models:
+ * the array sent as a JSON string, and an operation without `op` (an edit
+ * when `exists` says its id is a live node, otherwise an add). Returns the
+ * operations and the problems that make the call unusable.
+ */
+export function readGraphOps(raw: unknown, exists: (id: string) => boolean = () => false): { ops: GraphOpInput[]; problems: string[] } {
+  let value = raw
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value)
+    } catch {
+      return { ops: [], problems: ['ops must be an array of operations (a JSON string of one was not valid JSON)'] }
+    }
+  }
+  if (!Array.isArray(value)) return { ops: [], problems: ['ops must be an array of operations'] }
+  const ops: GraphOpInput[] = []
+  const problems: string[] = []
+  const text = (field: unknown): string | undefined => typeof field === 'string' ? field : typeof field === 'number' ? String(field) : undefined
+  value.forEach((item: unknown, index) => {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) {
+      problems.push(`ops[${index}] must be an object`)
+      return
+    }
+    const entry = item as Record<string, unknown>
+    const id = typeof entry.id === 'string' ? entry.id.trim() : ''
+    const op = entry.op !== undefined ? entry.op : id !== '' && exists(id) ? 'edit' : 'add'
+    if (typeof op !== 'string' || !(GRAPH_OPS as readonly string[]).includes(op)) {
+      problems.push(`ops[${index}].op must be one of ${GRAPH_OPS.join(', ')}`)
+      return
+    }
+    const parents = Array.isArray(entry.parents) ? entry.parents.map(text).filter((parent): parent is string => parent !== undefined) : undefined
+    const out: GraphOpInput = { op: op as GraphOpKind }
+    for (const key of ['id', 'type', 'content', 'status'] as const) {
+      const field = text(entry[key])
+      if (field !== undefined) out[key] = field
+    }
+    if (parents !== undefined) out.parents = parents
+    ops.push(out)
+  })
+  return { ops, problems }
+}
+
 /** One normalized operation as persisted in the session log. */
 export interface GraphOp {
   op: GraphOpKind | 'restore'

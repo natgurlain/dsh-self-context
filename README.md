@@ -92,6 +92,16 @@ pnpm install
 pnpm run typecheck && pnpm test && pnpm run build
 ```
 
+### Checking real sessions
+
+`scripts/audit.py` reads DSH session logs and reports, for every conversation that loaded the plugin, its graph and history calls, the calls that failed, and whether the graph reached the model at the start of later turns. It exits 1 when it finds a problem:
+
+```sh
+python3 scripts/audit.py ~/.dsh/sessions --since-hours 24
+```
+
+It needs `python3` and the `zstd` command. Problems it found in real sessions so far are covered by tests: the graph not shown on dsh 0.2.2-rc.5, `ops` sent as a JSON string, and operations without `op`.
+
 ## Credits
 
 This plugin implements **Self-Context: Graph-Based Context Self-Management for Long-Horizon Agents** by Ziheng Wang, Chengyi Yang, Renxu Bao, Zhishang Xiang, Chengsong Huang, Wenhao Li, Junnan Zhu, Delai Qiu, Yining Wang, Shengping Liu and Jinsong Su ([arXiv:2612.01681](https://arxiv.org/abs/2612.01681), [project page](https://self-context.github.io/), [Hugging Face](https://huggingface.co/papers/2612.01681), [code](https://github.com/XMUDeepLIT/Self-Context)).

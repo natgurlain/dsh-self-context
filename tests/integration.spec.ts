@@ -157,4 +157,21 @@ describe('dsh-self-context through the agent loop', () => {
     expect(toolResults(agent, 'context_history')[0]).toContain('step 1.1 is still running')
     expect(agent.session.snapshotEvents().some(e => e.type === 'self-context/fold')).toBe(false)
   })
+
+  it('accepts the graph calls real models get wrong: no op, and ops as a JSON string', async () => {
+    const adapter = new MockAdapter([
+      toolCallResponse('c1', 'context_graph', { ops: JSON.stringify([{ op: 'add', id: 'g', type: 'goal', content: 'Find the leak' }]) }),
+      toolCallResponse('c2', 'context_graph', { ops: [{ id: 'g', status: 'done', content: 'Leak found in ReportJob.run' }, { id: 'a', type: 'answer', content: 'try/finally' }] }),
+      textResponse('done'),
+    ])
+    const ctx = await harness(adapter)
+    const agent = await ctx.agentLoop.create(brandString<SessionId>('sc-lenient'), { provider: 'mock', model: 'mock' })
+    await say(ctx, agent, 'go')
+    const results = toolResults(agent, 'context_graph')
+    expect(results[0]).toContain('1 change(s) applied')
+    expect(results[1]).toContain('<node id="g" type="goal" status="done" v="2">Leak found in ReportJob.run</node>')
+    expect(results[1]).toContain('<node id="a" type="answer">try/finally</node>')
+    expect(results.join('\n')).not.toMatch(/invalid arguments|Problems:/)
+  })
 })
+
