@@ -24,8 +24,31 @@ export interface StepRef {
   step: number
 }
 
+/**
+ * Event names. DSH reads a session back from disk only if each event type is
+ * one it knows or is marked ignorable, so these are DSH plugin records
+ * (`appendPluginRecord`, `plugin:<package>/<name>`, ignorable). The
+ * `self-context/*` names were written by 0.1.0 and 0.1.1; they are still read
+ * for sessions loaded in memory, but a log holding them cannot be reopened.
+ */
+export const GRAPH_EVENT = 'plugin:dsh-self-context/graph'
+export const FOLD_EVENT = 'plugin:dsh-self-context/fold'
+export const UNFOLD_EVENT = 'plugin:dsh-self-context/unfold'
+export const LEGACY_EVENTS = { graph: 'self-context/graph', fold: 'self-context/fold', unfold: 'self-context/unfold' } as const
+
 declare module '@deepseek-ai/dsh-session/types' {
+  /** What `appendPluginRecord` writes for this plugin. */
+  interface PluginRecordMap {
+    'plugin:dsh-self-context/graph': { ops: GraphOp[] }
+    'plugin:dsh-self-context/fold': { steps: StepRef[]; summary: string }
+    'plugin:dsh-self-context/unfold': { steps: StepRef[] }
+  }
   interface SessionEventMap {
+    'plugin:dsh-self-context/graph': { ops: GraphOp[] }
+    /** @messageProjection */
+    'plugin:dsh-self-context/fold': { steps: StepRef[]; summary: string }
+    /** @messageProjection */
+    'plugin:dsh-self-context/unfold': { steps: StepRef[] }
     /** Normalized working-graph operations from one context_graph call. Log-only; replay folds them in order. */
     'self-context/graph': { ops: GraphOp[] }
     /**
@@ -166,9 +189,10 @@ function foldedTool(original: ToolResultMessage, anchor: string): ToolResultMess
   return freeze({ ...original, content: [{ type: 'text', text: `[Result folded into step ${anchor}.]` }] })
 }
 
-/** Pure interpretation of `self-context/fold`. */
-export const foldProjection: SessionMessageProjection<'self-context/fold'> = {
-  type: 'self-context/fold',
+/** Pure interpretation of a fold. */
+function foldProjectionFor<T extends 'self-context/fold' | 'plugin:dsh-self-context/fold'>(type: T): SessionMessageProjection<T> {
+  return {
+  type,
   project(event, context) {
     const data = event.data as { steps?: unknown; summary?: unknown }
     if (typeof data !== 'object' || data === null || typeof data.summary !== 'string' || data.summary.trim().length === 0) {
@@ -196,11 +220,13 @@ export const foldProjection: SessionMessageProjection<'self-context/fold'> = {
     })
     return out
   },
+  }
 }
 
-/** Pure interpretation of `self-context/unfold`. */
-export const unfoldProjection: SessionMessageProjection<'self-context/unfold'> = {
-  type: 'self-context/unfold',
+/** Pure interpretation of an unfold. */
+function unfoldProjectionFor<T extends 'self-context/unfold' | 'plugin:dsh-self-context/unfold'>(type: T): SessionMessageProjection<T> {
+  return {
+  type,
   project(event, context) {
     const refs = validRefs((event.data as { steps?: unknown }).steps, 'self-context/unfold')
     const steps = collectSteps(context.nodes, contextReader(context))
@@ -218,7 +244,11 @@ export const unfoldProjection: SessionMessageProjection<'self-context/unfold'> =
     }
     return out
   },
+  }
 }
 
 /** Every projection this plugin owns, for registration and detached replay. */
-export const selfContextProjections = [foldProjection, unfoldProjection] as const
+export const foldProjection = foldProjectionFor(FOLD_EVENT)
+export const unfoldProjection = unfoldProjectionFor(UNFOLD_EVENT)
+/** Every projection this plugin owns, for registration and detached replay (the 0.1.x names too). */
+export const selfContextProjections = [foldProjection, unfoldProjection, foldProjectionFor(LEGACY_EVENTS.fold), unfoldProjectionFor(LEGACY_EVENTS.unfold)] as const

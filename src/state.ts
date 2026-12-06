@@ -8,8 +8,8 @@
 import { z } from 'zod'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { SessionEvent } from '@deepseek-ai/dsh-session/types'
-import { applyOne, cloneGraph, emptyGraph, type GraphNode, type GraphState } from './graph.ts'
-import { stepLabel } from './projection.ts'
+import { applyOne, cloneGraph, emptyGraph, type GraphNode, type GraphOp, type GraphState } from './graph.ts'
+import { FOLD_EVENT, GRAPH_EVENT, LEGACY_EVENTS, type StepRef, stepLabel, UNFOLD_EVENT } from './projection.ts'
 
 /** What the history tool knows about one step. */
 export interface StepInfo {
@@ -88,9 +88,11 @@ function preview(name: string, args: string): string {
  * @returns the next graph, or the same reference when unchanged.
  */
 export function applyGraphEvent(state: GraphState, event: SessionEvent): GraphState {
-  if (event.type !== 'self-context/graph' || event.data.ops.length === 0) return state
+  if (event.type !== GRAPH_EVENT && event.type !== LEGACY_EVENTS.graph) return state
+  const ops = (event.data as { ops?: GraphOp[] }).ops ?? []
+  if (ops.length === 0) return state
   const next = cloneGraph(state)
-  for (const op of event.data.ops) applyOne(next, op)
+  for (const op of ops) applyOne(next, op)
   return next
 }
 
@@ -136,18 +138,21 @@ export function applyStepEvent(state: StepsState, event: SessionEvent): StepsSta
         },
       }
     }
-    case 'self-context/fold':
-    case 'self-context/unfold': {
+    case FOLD_EVENT:
+    case UNFOLD_EVENT:
+    case LEGACY_EVENTS.fold:
+    case LEGACY_EVENTS.unfold: {
       const steps = { ...state.steps }
-      const summary = event.type === 'self-context/fold' ? event.data.summary : undefined
-      event.data.steps.forEach((ref, index) => {
+      const data = event.data as { steps: StepRef[]; summary?: string }
+      const summary = event.type === FOLD_EVENT || event.type === LEGACY_EVENTS.fold ? data.summary : undefined
+      data.steps.forEach((ref, index) => {
         const label = stepLabel(ref)
         const info = steps[label]
         if (info === undefined) return
         const { folded: _previous, ...rest } = info
         steps[label] = summary === undefined
           ? rest
-          : { ...rest, folded: index === 0 ? summary : `see step ${stepLabel(event.data.steps[0]!)}` }
+          : { ...rest, folded: index === 0 ? summary : `see step ${stepLabel(data.steps[0]!)}` }
       })
       return { order: state.order, steps }
     }

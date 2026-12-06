@@ -13,6 +13,11 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { createUserMessage, type GenerateOptions } from '@deepseek-ai/dsh-llm'
 import { foldSurface, Session, type SessionId } from '@deepseek-ai/dsh-session'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { validateStoredEvents } from '@deepseek-ai/dsh-session-persistence'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { MockAdapter, textResponse, toolCallResponse } from './mock-adapter.ts'
 import * as SelfContext from '../src/index.ts'
 
@@ -155,7 +160,7 @@ describe('dsh-self-context through the agent loop', () => {
     const agent = await ctx.agentLoop.create(brandString<SessionId>('sc-self'), { provider: 'mock', model: 'mock' })
     await say(ctx, agent, 'go')
     expect(toolResults(agent, 'context_history')[0]).toContain('step 1.1 is still running')
-    expect(agent.session.snapshotEvents().some(e => e.type === 'self-context/fold')).toBe(false)
+    expect(agent.session.snapshotEvents().some(e => e.type === SelfContext.FOLD_EVENT || e.type === 'self-context/fold')).toBe(false)
   })
 
   it('accepts the graph calls real models get wrong: no op, and ops as a JSON string', async () => {
@@ -172,6 +177,57 @@ describe('dsh-self-context through the agent loop', () => {
     expect(results[1]).toContain('<node id="g" type="goal" status="done" v="2">Leak found in ReportJob.run</node>')
     expect(results[1]).toContain('<node id="a" type="answer">try/finally</node>')
     expect(results.join('\n')).not.toMatch(/invalid arguments|Problems:/)
+  })
+
+  it('writes only events DSH can read back from disk, and a reloaded session keeps graph and folds', async () => {
+    const adapter = new MockAdapter([
+      toolCallResponse('c1', 'read_log', { path: 'a' }),
+      toolCallResponse('c2', 'context_graph', { ops: [{ op: 'add', id: 'f', type: 'finding', content: 'a: pool exhausted' }] }),
+      toolCallResponse('c3', 'context_history', { op: 'fold', steps: ['1.1'], summary: 'read a: pool exhausted -> f' }),
+      textResponse('done'),
+    ])
+    const ctx = await harness(adapter)
+    const agent = await ctx.agentLoop.create(brandString<SessionId>('sc-disk'), { provider: 'mock', model: 'mock' })
+    await say(ctx, agent, 'go')
+    // What DSH does when it opens a session that is not in memory (after a restart, or a cold read).
+    const stored = JSON.parse(JSON.stringify(agent.session.snapshotEvents())) as ReturnType<typeof agent.session.snapshotEvents>
+    expect(() => validateStoredEvents({ id: 'sc-disk' } as never, stored as never)).not.toThrow()
+    const live = agent.session.deriveMessages()
+    const reloaded = Session.create(brandString<SessionId>('sc-disk-2'), stored, undefined, undefined, [...SelfContext.selfContextProjections])
+    expect(reloaded.deriveMessages()).toEqual(live)
+    expect(text(live)).toContain('[Folded step 1.1] read a: pool exhausted -> f')
+  })
+
+  it('repairs a session logged by 0.1.x so DSH can reopen it, with the same graph and folds', async () => {
+    const adapter = new MockAdapter([
+      toolCallResponse('c1', 'read_log', { path: 'a' }),
+      toolCallResponse('c2', 'context_graph', { ops: [{ op: 'add', id: 'f', type: 'finding', content: 'a: pool exhausted' }] }),
+      toolCallResponse('c3', 'context_history', { op: 'fold', steps: ['1.1'], summary: 'read a -> f' }),
+      textResponse('done'),
+    ])
+    const ctx = await harness(adapter)
+    const agent = await ctx.agentLoop.create(brandString<SessionId>('sc-old'), { provider: 'mock', model: 'mock' })
+    await say(ctx, agent, 'go')
+    const live = agent.session.deriveMessages()
+    // The same session as 0.1.x logged it: self-context/* names, not ignorable.
+    const old = agent.session.snapshotEvents().map((event) => {
+      const { ignorable: _ignorable, ...rest } = event as typeof event & { ignorable?: boolean }
+      return rest.type.startsWith('plugin:dsh-self-context/') ? { ...rest, type: rest.type.replace('plugin:dsh-self-context/', 'self-context/') } : rest
+    })
+    expect(() => validateStoredEvents({ id: 'sc-old' } as never, JSON.parse(JSON.stringify(old)) as never)).toThrow(/unknown to this harness/)
+    const dir = join(mkdtempSync(join(tmpdir(), 'sc-repair-')), 'sessions', 'ws', 'sc-old')
+    execFileSync('mkdir', ['-p', dir])
+    const log = join(dir, 'session.v4.jsonl.zstd')
+    writeFileSync(join(dir, 'plain.jsonl'), [JSON.stringify({ type: 'session', version: 4, id: 'sc-old' }), ...old.map((event) => JSON.stringify(event))].join('\n') + '\n')
+    execFileSync('zstd', ['-q', '-f', join(dir, 'plain.jsonl'), '-o', log])
+    const out = execFileSync('python3', [join(import.meta.dirname, '..', 'scripts', 'repair.py'), join(dir, '..', '..')]).toString()
+    expect(out).toContain('repaired: ws/sc-old (2 events)')
+    const lines = execFileSync('zstd', ['-dcq', log]).toString().trim().split('\n').slice(1).map((line) => JSON.parse(line) as { type: string })
+    expect(() => validateStoredEvents({ id: 'sc-old' } as never, lines as never)).not.toThrow()
+    const reopened = Session.create(brandString<SessionId>('sc-old-2'), lines as never, undefined, undefined, [...SelfContext.selfContextProjections])
+    expect(reopened.deriveMessages()).toEqual(live)
+    // Running it again changes nothing.
+    expect(execFileSync('python3', [join(import.meta.dirname, '..', 'scripts', 'repair.py'), join(dir, '..', '..')]).toString()).toContain('1 clean')
   })
 })
 

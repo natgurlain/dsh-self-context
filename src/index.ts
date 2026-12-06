@@ -13,13 +13,13 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
-import type { Session } from '@deepseek-ai/dsh-session'
+import { appendPluginRecord, type Session } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import { defineTool, ToolArgsError } from '@deepseek-ai/dsh-tools'
 import { applyGraphOps, cloneGraph, getNode, GRAPH_OPS, type GraphState, readGraphOps, serializeGraph } from './graph.ts'
-import { parseStepLabel, selfContextProjections, type StepRef, stepLabel } from './projection.ts'
+import { FOLD_EVENT, GRAPH_EVENT, parseStepLabel, selfContextProjections, type StepRef, stepLabel, UNFOLD_EVENT } from './projection.ts'
 import { GRAPH_CONTEXT_HEADER, PROTOCOL } from './prompt.ts'
 import {
   applyGraphEvent, applyStepEvent, emptyGraph, emptySteps, graphStateSchema, type StepInfo, type StepsState, stepsStateSchema,
@@ -218,7 +218,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       if (problems.length > 0) throw new ToolArgsError(problems)
       if (ops.length === 0) throw new ToolArgsError(['ops must contain at least one operation'])
       const { applied, errors } = applyGraphOps(draft, ops, config)
-      if (applied.length > 0) session.append('self-context/graph', { ops: applied })
+      if (applied.length > 0) appendPluginRecord(session, GRAPH_EVENT, { ops: applied })
       const nodes = Object.values(draft.nodes).filter(node => !node.removed).length
       return Promise.resolve({ applied: applied.length, nodes, errors, graph: serializeGraph(draft) })
     },
@@ -260,14 +260,14 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       if (problems.length > 0) throw new ToolArgsError(problems)
 
       if (args.op === 'unfold') {
-        session.append('self-context/unfold', { steps: refs })
+        appendPluginRecord(session, UNFOLD_EVENT, { steps: refs })
         return Promise.resolve(`Unfolded ${refs.map(stepLabel).join(', ')}; the original steps are back in context.`)
       }
       const summary = (args.summary ?? '').replace(/\s+/g, ' ').trim()
       if (summary.length === 0) throw new ToolArgsError(['fold needs a one-line summary of what the steps showed'])
       const bounded = summary.length <= config.maxSummaryChars ? summary : `${summary.slice(0, config.maxSummaryChars - 1)}…`
       const freed = refs.reduce((total, ref) => total + (index.steps[stepLabel(ref)]?.chars ?? 0), 0)
-      session.append('self-context/fold', { steps: refs, summary: bounded })
+      appendPluginRecord(session, FOLD_EVENT, { steps: refs, summary: bounded })
       return Promise.resolve(`Folded ${refs.map(stepLabel).join(', ')} (about ${formatK(freed)} hidden). Unfold restores them.`)
     },
     presentCall: args => ({

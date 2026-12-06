@@ -45,7 +45,7 @@ def audit(path):
     report = {
         'session': path, 'loaded': False, 'calls': {t: 0 for t in TOOLS}, 'errors': [],
         'graph': 0, 'fold': 0, 'unfold': 0, 'updatesShown': 0, 'updatesNotShown': 0, 'updatesPending': 0,
-        'pluginErrors': [], 'lastTime': 0,
+        'pluginErrors': [], 'lastTime': 0, 'legacyEvents': 0,
     }
     # Graph changes not yet seen by the model; DSH re-sends session context only
     # when it changes, so each change should appear in one later context block.
@@ -69,8 +69,11 @@ def audit(path):
             call = calls.get(message.get('toolCallId'))
             if call and message.get('isError'):
                 report['errors'].append({'seq': event.get('seq'), 'tool': call[0], 'args': call[1], 'error': text_of(message.get('content'))[:300]})
-        elif kind.startswith('self-context/'):
-            name = kind.split('/', 1)[1]
+        elif kind.startswith(('self-context/', 'plugin:dsh-self-context/')):
+            name = kind.rsplit('/', 1)[1]
+            if kind.startswith('self-context/'):
+                # 0.1.0/0.1.1 names: DSH cannot reopen a log holding them.
+                report['legacyEvents'] += 1
             if name in ('graph', 'fold', 'unfold'):
                 report[name] += 1
             if name == 'graph':
@@ -94,6 +97,8 @@ def audit(path):
 def problems(report, fixed_after_ms):
     found = [f"{e['tool']} error at seq {e['seq']}: {e['error']}" for e in report['errors']]
     found += [f"plugin event {e['type']} at seq {e['seq']}" for e in report['pluginErrors']]
+    if report['legacyEvents'] > 0:
+        found.append(f"{report['legacyEvents']} event(s) with 0.1.x names: DSH cannot reopen this session from disk until it is repaired (scripts/repair.py)")
     # Each graph change must reach the model by the start of the next turn
     # (checked only for sessions active after the 0.1.0 fix).
     if report['updatesNotShown'] > 0 and report['lastTime'] >= fixed_after_ms:

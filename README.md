@@ -100,7 +100,18 @@ pnpm run typecheck && pnpm test && pnpm run build
 python3 scripts/audit.py ~/.dsh/sessions --since-hours 24
 ```
 
-It needs `python3` and the `zstd` command. Problems it found in real sessions so far are covered by tests: the graph not shown on dsh 0.2.2-rc.5, `ops` sent as a JSON string, and operations without `op`.
+It needs `python3` and the `zstd` command. Problems it found in real sessions so far are covered by tests: the graph not shown on dsh 0.2.2-rc.5, `ops` sent as a JSON string, operations without `op`, and sessions DSH could not reopen.
+
+### Sessions from 0.1.0 and 0.1.1
+
+Those versions logged the graph and folds under event names DSH does not know, and DSH refuses to reopen such a session from disk (after a restart it fails with `event type "self-context/graph" ... unknown to this harness`). 0.1.2 logs them as DSH plugin records. To make older sessions open again, run:
+
+```sh
+python3 scripts/repair.py ~/.dsh/sessions --dry-run   # list them
+python3 scripts/repair.py ~/.dsh/sessions
+```
+
+It renames those events in place (seq, time and data unchanged), skips a session DSH has open (run it again later), and keeps each original as `session.v4.jsonl.zstd.bak-self-context`.
 
 ## Credits
 
