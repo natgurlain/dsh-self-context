@@ -1,5 +1,7 @@
 # dsh-self-context
 
+[![CI](https://github.com/natgurlain/dsh-self-context/actions/workflows/ci.yml/badge.svg)](https://github.com/natgurlain/dsh-self-context/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/dsh-self-context)](https://www.npmjs.com/package/dsh-self-context)
+
 [Self-Context](https://github.com/XMUDeepLIT/Self-Context) ([arXiv:2612.01681](https://arxiv.org/abs/2612.01681)) for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness): the agent keeps a **working graph** of what it has established and **folds** finished steps of its own history into one-line notes, with **lossless unfold**.
 
 The original project is a gateway (an HTTP proxy) placed between a harness and the model. This plugin moves the same idea into dsh. It runs inside the agent, so you don't need a proxy, and dsh's session log stays the record of everything the model saw.
@@ -83,13 +85,29 @@ pnpm dsh web --patch ./self-context.patch.yml
 
 ## Development
 
-The tests run inside a dsh source checkout, against the real agent loop with a scripted model:
+The tests run the real dsh agent loop with a scripted model, against the published dsh packages:
 
 ```sh
-cp -R dsh-self-context <deepseek-harness>/packages/self-context/self-context
-cd <deepseek-harness> && pnpm install && pnpm vitest run packages/self-context/self-context
+pnpm install
+pnpm run typecheck && pnpm test && pnpm run build
 ```
 
 ## Credits
 
-The protocol text and graph semantics are adapted from [XMUDeepLIT/Self-Context](https://github.com/XMUDeepLIT/Self-Context) (Apache-2.0); please cite the paper. DeepSeek Harness is MIT-licensed.
+This plugin implements **Self-Context: Graph-Based Context Self-Management for Long-Horizon Agents** by Ziheng Wang, Chengyi Yang, Renxu Bao, Zhishang Xiang, Chengsong Huang, Wenhao Li, Junnan Zhu, Delai Qiu, Yining Wang, Shengping Liu and Jinsong Su ([arXiv:2612.01681](https://arxiv.org/abs/2612.01681), [project page](https://self-context.github.io/), [Hugging Face](https://huggingface.co/papers/2612.01681), [code](https://github.com/XMUDeepLIT/Self-Context)).
+
+The protocol text and graph semantics are adapted from [XMUDeepLIT/Self-Context](https://github.com/XMUDeepLIT/Self-Context) (Apache-2.0). The test model in `tests/mock-adapter.ts` is adapted from DeepSeek Harness, which is MIT-licensed.
+
+If you use this plugin in research, please cite the paper:
+
+```bibtex
+@misc{wang2026self-context,
+  title         = {Self-Context: Graph-Based Context Self-Management for Long-Horizon Agents},
+  author        = {Ziheng Wang and Chengyi Yang and Renxu Bao and Zhishang Xiang and Chengsong Huang and Wenhao Li and Junnan Zhu and Delai Qiu and Yining Wang and Shengping Liu and Jinsong Su},
+  year          = {2026},
+  eprint        = {2612.01681},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.AI},
+  url           = {https://arxiv.org/abs/2612.01681}
+}
+```

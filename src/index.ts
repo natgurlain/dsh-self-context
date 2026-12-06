@@ -14,6 +14,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import type { Session } from '@deepseek-ai/dsh-session'
+import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import { defineTool, ToolArgsError } from '@deepseek-ai/dsh-tools'
@@ -150,7 +151,9 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       order: config.graphContextOrder,
       required: true,
       interpolate: false,
-      text: ({ session }) => {
+      // The agent being assembled for carries its session (absent on diagnostics).
+      text: ({ agent }) => {
+        const session = agent?.session
         if (session === undefined) return ''
         const graph = serializeGraph(graphOf(session))
         return graph === '' ? '' : `${GRAPH_CONTEXT_HEADER}\n${graph}`

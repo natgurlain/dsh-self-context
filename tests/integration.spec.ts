@@ -13,7 +13,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { createUserMessage, type GenerateOptions } from '@deepseek-ai/dsh-llm'
 import { foldSurface, Session, type SessionId } from '@deepseek-ai/dsh-session'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
+import { MockAdapter, textResponse, toolCallResponse } from './mock-adapter.ts'
 import * as SelfContext from '../src/index.ts'
 
 const BIG = `LOG-LINE ${'x'.repeat(4000)} SECRET-MARKER`
