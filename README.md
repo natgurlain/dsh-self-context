@@ -94,7 +94,7 @@ pnpm run typecheck && pnpm test && pnpm run build
 
 ### Checking real sessions
 
-`scripts/audit.py` reads DSH session logs and reports, for every conversation that loaded the plugin, its graph and history calls, the calls that failed, and whether the graph reached the model at the start of later turns. It exits 1 when it finds a problem:
+`scripts/audit.py` reads DSH session logs and reports, for every conversation that loaded the plugin, its graph and history calls, the calls that failed, and whether each graph change reached the model at the start of a later turn (DSH sends session context again only when it changes, so one block per change is expected, not one per message). It exits 1 when it finds a problem:
 
 ```sh
 python3 scripts/audit.py ~/.dsh/sessions --since-hours 24

@@ -44,10 +44,13 @@ def audit(path):
     calls = {}
     report = {
         'session': path, 'loaded': False, 'calls': {t: 0 for t in TOOLS}, 'errors': [],
-        'graph': 0, 'fold': 0, 'unfold': 0, 'turnsAfterGraph': 0, 'turnsShowingGraph': 0,
+        'graph': 0, 'fold': 0, 'unfold': 0, 'updatesShown': 0, 'updatesNotShown': 0, 'updatesPending': 0,
         'pluginErrors': [], 'lastTime': 0,
     }
-    graph_seen = False
+    # Graph changes not yet seen by the model; DSH re-sends session context only
+    # when it changes, so each change should appear in one later context block.
+    unshown = 0
+    turn_started_after = False
     for event in events(path):
         kind = event.get('type', '')
         data = event.get('data') or {}
@@ -71,23 +74,30 @@ def audit(path):
             if name in ('graph', 'fold', 'unfold'):
                 report[name] += 1
             if name == 'graph':
-                graph_seen = True
-        elif kind == 'user/message' and graph_seen:
-            report['turnsAfterGraph'] += 1
-            if GRAPH_HEADER in text_of(data.get('content')):
-                report['turnsShowingGraph'] += 1
+                unshown += 1
+                turn_started_after = False
+        elif kind == 'turn/start' and unshown:
+            turn_started_after = True
+        elif kind == 'user/message' and unshown and GRAPH_HEADER in text_of(data.get('content')):
+            report['updatesShown'] += unshown
+            unshown = 0
+        elif kind == 'turn/end' and unshown and turn_started_after:
+            # A whole turn began and ended after the change without the graph.
+            report['updatesNotShown'] += unshown
+            unshown = 0
         if raw is None and 'self-context' in kind and 'error' in kind:
             report['pluginErrors'].append({'seq': event.get('seq'), 'type': kind})
+    report['updatesPending'] = unshown
     return report
 
 
 def problems(report, fixed_after_ms):
     found = [f"{e['tool']} error at seq {e['seq']}: {e['error']}" for e in report['errors']]
     found += [f"plugin event {e['type']} at seq {e['seq']}" for e in report['pluginErrors']]
-    # The graph must reach the model at the start of a turn once it exists
+    # Each graph change must reach the model by the start of the next turn
     # (checked only for sessions active after the 0.1.0 fix).
-    if report['turnsAfterGraph'] > 0 and report['turnsShowingGraph'] == 0 and report['lastTime'] >= fixed_after_ms:
-        found.append(f"graph exists but none of {report['turnsAfterGraph']} later turn(s) showed it")
+    if report['updatesNotShown'] > 0 and report['lastTime'] >= fixed_after_ms:
+        found.append(f"{report['updatesNotShown']} graph change(s) never reached the model at the start of a later turn")
     return found
 
 
@@ -123,7 +133,7 @@ def main():
             if used or r['problems']:
                 name = os.path.relpath(os.path.dirname(r['session']), args.root)
                 print(f"- {name}: calls {r['calls']}, graph {r['graph']}, fold {r['fold']}, unfold {r['unfold']}, "
-                      f"graph shown {r['turnsShowingGraph']}/{r['turnsAfterGraph']} later turns")
+                      f"graph changes shown to the model {r['updatesShown']}, not shown {r['updatesNotShown']}, awaiting next turn {r['updatesPending']}")
                 for p in r['problems']:
                     print(f"    PROBLEM {p}")
     sys.exit(1 if bad else 0)
