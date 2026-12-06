@@ -113,6 +113,8 @@ python3 scripts/repair.py ~/.dsh/sessions
 
 It renames those events in place (seq, time and data unchanged), skips a session DSH has open (run it again later), and keeps each original as `session.v4.jsonl.zstd.bak-self-context`.
 
+The repair script in 0.1.2 wrote each repaired log as a single zstd frame. DSH reads a log's header from its first frame alone, so it left those sessions out of its session list (they disappeared from the sidebar) though they still opened by id. From 0.1.3 the script writes the header in a frame of its own, as DSH does, and running it again puts right any log the 0.1.2 script rewrote (`reframed: ...`).
+
 ## Credits
 
 This plugin implements **Self-Context: Graph-Based Context Self-Management for Long-Horizon Agents** by Ziheng Wang, Chengyi Yang, Renxu Bao, Zhishang Xiang, Chengsong Huang, Wenhao Li, Junnan Zhu, Delai Qiu, Yining Wang, Shengping Liu and Jinsong Su ([arXiv:2612.01681](https://arxiv.org/abs/2612.01681), [project page](https://self-context.github.io/), [Hugging Face](https://huggingface.co/papers/2612.01681), [code](https://github.com/XMUDeepLIT/Self-Context)).

@@ -13,6 +13,12 @@ A session DSH has open (its session.lock is held) is skipped: run again once
 it is closed. The lock is held while a log is rewritten. Each changed log is
 kept as `session.v4.jsonl.zstd.bak-self-context` unless --no-backup.
 
+DSH reads a session's header from the log's first zstd frame alone and lists
+no session whose first frame holds anything else, so the header is written
+in a frame of its own and the events in the next. Logs that 0.1.2's version of
+this script wrote as one frame (they have a `.bak-self-context` next to them)
+are rewritten the same way.
+
     python3 scripts/repair.py [~/.dsh/sessions] [--dry-run]
 """
 
@@ -32,8 +38,24 @@ def decode(path):
     return subprocess.run(['zstd', '-dcq', path], capture_output=True, check=True).stdout
 
 
+def frame(data):
+    return subprocess.run(['zstd', '-q', '-c'], input=data, capture_output=True, check=True).stdout
+
+
 def encode(data, path):
-    subprocess.run(['zstd', '-q', '-f', '-o', path], input=data, check=True)
+    """Write a log as DSH does: the header line in a frame of its own, then the events."""
+    header, sep, body = data.partition(b'\n')
+    with open(path, 'wb') as out:
+        out.write(frame(header + sep))
+        if body:
+            out.write(frame(body))
+
+
+def header_framed(path, raw):
+    """Whether the log's first frame holds exactly its header line."""
+    first = raw.partition(b'\n')[0] + b'\n'
+    with open(path, 'rb') as f:
+        return f.read(len(frame(first))) == frame(first)
 
 
 def repaired_lines(raw):
@@ -52,7 +74,10 @@ def repaired_lines(raw):
 
 def repair(folder, dry_run, backup):
     path = os.path.join(folder, LOG)
-    if b'"self-context/' not in decode(path):
+    raw = decode(path)
+    # Repaired before as one frame: DSH cannot list it until the header has its own frame.
+    reframe = os.path.exists(path + '.bak-self-context') and not header_framed(path, raw)
+    if b'"self-context/' not in raw and not reframe:
         return 'clean', 0
     lock = open(os.path.join(folder, 'session.lock'), 'a')
     try:
@@ -62,19 +87,23 @@ def repair(folder, dry_run, backup):
             return 'in use', 0
         raw = decode(path)
         data, changed = repaired_lines(raw)
-        if changed == 0:
+        if changed == 0 and not reframe:
             return 'clean', 0
         if dry_run:
-            return 'would repair', changed
+            return ('would repair', changed) if changed else ('would reframe', 0)
         tmp = path + '.repair-tmp'
         encode(data, tmp)
         if decode(tmp) != data:
             os.remove(tmp)
             raise RuntimeError(f'{path}: rewritten log did not read back identically')
-        if backup:
+        if not header_framed(tmp, data):
+            os.remove(tmp)
+            raise RuntimeError(f'{path}: rewritten log does not start with a header frame')
+        if backup and not os.path.exists(path + '.bak-self-context'):
             shutil.copy2(path, path + '.bak-self-context')
+        os.chmod(tmp, 0o600)  # as DSH writes its logs
         os.replace(tmp, path)
-        return 'repaired', changed
+        return ('repaired', changed) if changed else ('reframed', 0)
     finally:
         lock.close()
 

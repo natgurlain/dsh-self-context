@@ -14,8 +14,9 @@ import { createUserMessage, type GenerateOptions } from '@deepseek-ai/dsh-llm'
 import { foldSurface, Session, type SessionId } from '@deepseek-ai/dsh-session'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { validateStoredEvents } from '@deepseek-ai/dsh-session-persistence'
+import * as JsonlStore from '@deepseek-ai/dsh-session-persistence-jsonl'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { appendFileSync, copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { MockAdapter, textResponse, toolCallResponse } from './mock-adapter.ts'
@@ -27,6 +28,14 @@ const contexts: Context[] = []
 afterEach(async () => {
   await Promise.all(contexts.splice(0).map(ctx => ctx.fiber.dispose()))
 })
+
+/** DSH's JSONL session store over `root`, as the app mounts it. */
+async function openStore(root: string): Promise<any> {
+  const ctx = new Context()
+  contexts.push(ctx)
+  await ctx.plugin(JsonlStore as never, { root, compression: 'zstd' } as never)
+  return (ctx as unknown as { sessionPersistence: unknown }).sessionPersistence
+}
 
 async function harness(adapter: MockAdapter): Promise<Context> {
   const ctx = new Context()
@@ -198,7 +207,7 @@ describe('dsh-self-context through the agent loop', () => {
     expect(text(live)).toContain('[Folded step 1.1] read a: pool exhausted -> f')
   })
 
-  it('repairs a session logged by 0.1.x so DSH can reopen it, with the same graph and folds', async () => {
+  it('repairs a session logged by 0.1.x so DSH lists and reopens it, with the same graph and folds', async () => {
     const adapter = new MockAdapter([
       toolCallResponse('c1', 'read_log', { path: 'a' }),
       toolCallResponse('c2', 'context_graph', { ops: [{ op: 'add', id: 'f', type: 'finding', content: 'a: pool exhausted' }] }),
@@ -215,19 +224,43 @@ describe('dsh-self-context through the agent loop', () => {
       return rest.type.startsWith('plugin:dsh-self-context/') ? { ...rest, type: rest.type.replace('plugin:dsh-self-context/', 'self-context/') } : rest
     })
     expect(() => validateStoredEvents({ id: 'sc-old' } as never, JSON.parse(JSON.stringify(old)) as never)).toThrow(/unknown to this harness/)
-    const dir = join(mkdtempSync(join(tmpdir(), 'sc-repair-')), 'sessions', 'ws', 'sc-old')
-    execFileSync('mkdir', ['-p', dir])
-    const log = join(dir, 'session.v4.jsonl.zstd')
-    writeFileSync(join(dir, 'plain.jsonl'), [JSON.stringify({ type: 'session', version: 4, id: 'sc-old' }), ...old.map((event) => JSON.stringify(event))].join('\n') + '\n')
-    execFileSync('zstd', ['-q', '-f', join(dir, 'plain.jsonl'), '-o', log])
-    const out = execFileSync('python3', [join(import.meta.dirname, '..', 'scripts', 'repair.py'), join(dir, '..', '..')]).toString()
-    expect(out).toContain('repaired: ws/sc-old (2 events)')
-    const lines = execFileSync('zstd', ['-dcq', log]).toString().trim().split('\n').slice(1).map((line) => JSON.parse(line) as { type: string })
-    expect(() => validateStoredEvents({ id: 'sc-old' } as never, lines as never)).not.toThrow()
-    const reopened = Session.create(brandString<SessionId>('sc-old-2'), lines as never, undefined, undefined, [...SelfContext.selfContextProjections])
+
+    // DSH's own store writes the session (its header in a frame of its own); the
+    // events go after it as one more frame, as DSH appends a batch.
+    const root = mkdtempSync(join(tmpdir(), 'sc-repair-'))
+    const store = await openStore(root)
+    const handle = await store.create({ version: 4, id: 'sc-old', createdAt: Date.now(), cwd: root, isSeeded: false, delegationDepth: 0, agentPreset: 'standard' })
+    // DSH writes the log once a session has its first event.
+    await handle.append([old[0]])
+    await handle.close()
+    const project = readdirSync(root).find((name) => name.startsWith('--'))!
+    const log = join(root, project, 'sc-old', 'session.v4.jsonl.zstd')
+    appendFileSync(log, execFileSync('zstd', ['-q', '-c'], { input: old.slice(1).map((event) => JSON.stringify(event)).join('\n') + '\n' }))
+    expect((await store.list()).map((s: { header: { id: string } }) => s.header.id)).toEqual(['sc-old'])
+
+    const repair = (): string => execFileSync('python3', [join(import.meta.dirname, '..', 'scripts', 'repair.py'), root]).toString()
+    expect(repair()).toContain('(2 events)')
+    // DSH still lists it (a header not in a frame of its own hid it) and reads it whole.
+    const fresh = await openStore(root)
+    expect((await fresh.list()).map((s: { header: { id: string } }) => s.header.id)).toEqual(['sc-old'])
+    expect(statSync(log).mode & 0o777).toBe(0o600)
+    const reader = await fresh.open('sc-old', 'read')
+    const lines = (await reader.read()).events as never
+    await reader.close()
+    expect(() => validateStoredEvents({ id: 'sc-old' } as never, lines)).not.toThrow()
+    const reopened = Session.create(brandString<SessionId>('sc-old-2'), lines, undefined, undefined, [...SelfContext.selfContextProjections])
     expect(reopened.deriveMessages()).toEqual(live)
     // Running it again changes nothing.
-    expect(execFileSync('python3', [join(import.meta.dirname, '..', 'scripts', 'repair.py'), join(dir, '..', '..')]).toString()).toContain('1 clean')
+    expect(repair()).toContain('1 clean')
+
+    // A log the previous version of the script rewrote as one frame is put right.
+    copyFileSync(log, `${log}.good`)
+    writeFileSync(log, execFileSync('zstd', ['-q', '-c'], { input: execFileSync('zstd', ['-dcq', log]) }))
+    expect(await (await openStore(root)).list()).toEqual([])
+    expect(existsSync(`${log}.bak-self-context`)).toBe(true)
+    expect(repair()).toContain('reframed')
+    expect(readFileSync(log)).toEqual(readFileSync(`${log}.good`))
+    expect((await (await openStore(root)).list()).map((s: { header: { id: string } }) => s.header.id)).toEqual(['sc-old'])
   })
 })
 
