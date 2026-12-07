@@ -119,7 +119,10 @@ describe('dsh-self-context through the agent loop', () => {
     // list reports step labels and sizes; the invalid fold is rejected without side effects.
     const [list] = toolResults(agent, 'context_history')
     expect(list).toMatch(/^1\.2 {2}4\.\dk chars {2}read_log/m)
-    expect(toolResults(agent, 'context_history')[1]).toContain('step 1.9 is not in context')
+    const refused = toolResults(agent, 'context_history')[1]!
+    expect(refused).toContain('step 1.9 is not in context')
+    // The refusal carries the real labels, so the model can correct the call at once.
+    expect(refused).toMatch(/^1\.2 {2}4\.\dk chars {2}read_log/m)
 
     // After the fold the big output is gone from the request but kept in the log.
     const afterFold = text(seen[6]!.messages)

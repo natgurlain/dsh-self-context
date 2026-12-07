@@ -232,7 +232,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       + 'with your one-line summary to free context; "unfold" restores folded steps exactly.',
     parameters: {
       op: { type: 'string', required: true, enum: ['list', 'fold', 'unfold'] },
-      steps: { type: 'array', items: { type: 'string' }, description: 'Step labels like "3.2" (fold, unfold).' },
+      steps: { type: 'array', items: { type: 'string' }, description: 'Step labels as op "list" shows them, like "1.2" (fold, unfold).' },
       summary: { type: 'string', description: 'fold only: one line saying what the folded steps showed.' },
     },
     output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
@@ -243,20 +243,26 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       if (args.op === 'list') return Promise.resolve(renderStepList(index, onSurface))
 
       const labels = args.steps ?? []
-      if (labels.length === 0) throw new ToolArgsError([`${args.op} needs steps, e.g. ["3.2"]`])
+      if (labels.length === 0) throw new ToolArgsError([`${args.op} needs steps, e.g. ["1.2"]`])
       const refs: StepRef[] = []
       const problems: string[] = []
+      let unknown = false
       for (const label of labels) {
         const ref = parseStepLabel(label)
         const info: StepInfo | undefined = ref === undefined ? undefined : index.steps[stepLabel(ref)]
         if (ref === undefined) problems.push(`"${label}" is not a turn.step label`)
-        else if (info === undefined || !onSurface.has(info.assistantSeq)) problems.push(`step ${label} is not in context`)
+        else if (info === undefined || !onSurface.has(info.assistantSeq)) {
+          unknown = true
+          problems.push(`step ${label} is not in context`)
+        }
         else if (refs.some(seen => stepLabel(seen) === stepLabel(ref))) problems.push(`step ${label} is listed twice`)
         else if (args.op === 'fold' && info.folded !== undefined) problems.push(`step ${label} is already folded`)
         else if (args.op === 'fold' && info.pending.length > 0) problems.push(`step ${label} is still running`)
         else if (args.op === 'unfold' && info.folded === undefined) problems.push(`step ${label} is not folded`)
         else refs.push(ref)
       }
+      // A guessed label: show the real ones, so the next call can be right without a separate list.
+      if (unknown) problems.push(`nothing was changed. ${renderStepList(index, onSurface)}`)
       if (problems.length > 0) throw new ToolArgsError(problems)
 
       if (args.op === 'unfold') {

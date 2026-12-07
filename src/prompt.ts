@@ -20,8 +20,8 @@ Alongside the conversation you keep a working graph. Every context_graph result 
 - When the graph shows the task is done, finish rather than re-checking.
 
 ## History (context_history)
-Every model call plus the tools it ran is one step, labelled turn.step (for example 3.2). op "list" shows the steps currently in context with their size and whether they are folded.
-- Once a step's result is captured in the graph, or turned out useless, fold it: op "fold" with steps ["3.2","3.4"] and a one-line summary of what they showed replaces their text, reasoning, tool calls and results with that note. Record what you need in the graph BEFORE folding.
+Every model call plus the tools it ran is one step, labelled turn.step. A turn is one incoming message and all the work you do on it, so your calls since that message are 1.1, 1.2, 1.3 and so on in the first turn; the first number goes up only when a new message arrives. op "list" shows the steps currently in context with their size and whether they are folded.
+- Once a step's result is captured in the graph, or turned out useless, fold it: take its label from op "list", then op "fold" with steps ["1.2","1.4"] and a one-line summary of what they showed replaces their text, reasoning, tool calls and results with that note. Record what you need in the graph BEFORE folding.
 - Never fold a step holding a lead you have not followed up.
 - op "unfold" restores the original steps exactly when you need the raw output again.
 - Folding older steps keeps you focused; prefer folding large, finished tool outputs.`
