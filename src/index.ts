@@ -25,9 +25,11 @@ import { GRAPH_CONTEXT_HEADER, PROTOCOL } from './prompt.ts'
 import {
   applyGraphEvent, applyStepEvent, emptyGraph, emptySteps, graphStateSchema, type StepInfo, type StepsState, stepsStateSchema,
 } from './state.ts'
+import { viewProjection } from './view.ts'
 
 export * from './graph.ts'
 export * from './projection.ts'
+export { VIEW_KEY, type SelfContextView } from './view.ts'
 export { GRAPH_CONTEXT_HEADER, PROTOCOL } from './prompt.ts'
 
 export const name = 'self-context'
@@ -142,6 +144,9 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     apply: applyStepEvent,
     stateVersion: 1,
   })
+
+  // The Context pane (client.js) reads this one.
+  await (ctx.sessionProjections as unknown as ProjectionRegistry).register(viewProjection)
 
   if (config.instructions) {
     ctx.systemPrompt.section({ name: 'self-context:protocol', order: config.instructionsOrder, text: PROTOCOL, interpolate: false })

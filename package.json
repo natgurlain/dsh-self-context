@@ -1,6 +1,6 @@
 {
   "name": "dsh-self-context",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Self-Context (arXiv:2612.01681) for DeepSeek Harness: a working graph plus reversible fold/unfold of the agent's own history",
   "keywords": [
     "dsh-plugin",
@@ -21,18 +21,20 @@
       "types": "./lib/projection.d.ts",
       "default": "./lib/projection.js"
     },
+    "./client": "./lib/client.js",
     "./package.json": "./package.json"
   },
   "files": [
     "lib",
     "src",
-    "cordis.patch.yml"
+    "cordis.patch.yml",
+    "icon.svg"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && node -e \"require('node:fs').copyFileSync('src/client.js', 'lib/client.js')\"",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "prepare": "tsc -p tsconfig.build.json"
+    "prepare": "tsc -p tsconfig.build.json && node -e \"require('node:fs').copyFileSync('src/client.js', 'lib/client.js')\""
   },
   "engines": {
     "dsh": ">=0.2.3-alpha.4 <0.3.0"
@@ -41,6 +43,15 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-sidebar-right",
+        "@deepseek-ai/dsh-client-ui-session-panel"
+      ],
+      "platform": "web"
     }
   },
   "peerDependencies": {

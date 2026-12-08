@@ -63,6 +63,18 @@ To try it from a dsh source checkout without installing, add a patch file:
 pnpm dsh web --patch ./self-context.patch.yml
 ```
 
+## The Context pane
+
+Open the right sidebar and pick **Context** to see how the agent manages its context in the open conversation:
+
+- how many notes it keeps, how many steps it folded and how much text that hid, and how often DSH compacted the conversation
+- how many steps ago the notes last changed, with a hint when they may be out of date
+- the notes themselves, nested by what they rest on
+- each folded step's one-line summary and the calls behind it
+- the latest changes
+
+It only shows; it never changes what the agent sees. The session panel has a short **Context** section that opens the pane. A checkbox at the bottom of the pane turns that section off.
+
 ## Configuration
 
 | Field | Default | Meaning |
