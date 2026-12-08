@@ -1,3 +1,5 @@
+<img src="icon.svg" width="72" alt="">
+
 # dsh-self-context
 
 [![CI](https://github.com/natgurlain/dsh-self-context/actions/workflows/ci.yml/badge.svg)](https://github.com/natgurlain/dsh-self-context/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/dsh-self-context)](https://www.npmjs.com/package/dsh-self-context)
@@ -114,6 +116,16 @@ python3 scripts/repair.py ~/.dsh/sessions
 It renames those events in place (seq, time and data unchanged), skips a session DSH has open (run it again later), and keeps each original as `session.v4.jsonl.zstd.bak-self-context`.
 
 The repair script in 0.1.2 wrote each repaired log as a single zstd frame. DSH reads a log's header from its first frame alone, so it left those sessions out of its session list (they disappeared from the sidebar) though they still opened by id. From 0.1.3 the script writes the header in a frame of its own, as DSH does, and running it again puts right any log the 0.1.2 script rewrote (`reframed: ...`).
+
+## More DSH plugins
+
+| | Plugin | What it does |
+|---|---|---|
+| <img src="https://github.com/natgurlain/dsh-browser-agent/blob/main/packages/browser/bridge-browser/icon.svg?raw=true" width="36" alt=""> | [**dsh-browser-agent**](https://github.com/natgurlain/dsh-browser-agent) | An AI agent for your real browser that asks before it acts |
+| <img src="https://github.com/natgurlain/dsh-dreaming/blob/main/icon.svg?raw=true" width="36" alt=""> | [**dsh-dreaming**](https://github.com/natgurlain/dsh-dreaming) | Turns past sessions into reviewed, versioned memory while you're idle |
+| <img src="https://github.com/natgurlain/dsh-remote/blob/main/icon.svg?raw=true" width="36" alt=""> | [**dsh-remote**](https://github.com/natgurlain/dsh-remote) | Work on a remote machine over SSH; keys and models stay local |
+| <img src="https://github.com/natgurlain/dsh-free-web-search/blob/main/icon.svg?raw=true" width="36" alt=""> | [**dsh-free-web-search**](https://github.com/natgurlain/dsh-free-web-search) | `web_search` without paying for a search API |
+| <img src="https://github.com/natgurlain/dsh-token-usage/blob/main/icon.svg?raw=true" width="36" alt=""> | [**dsh-token-usage**](https://github.com/natgurlain/dsh-token-usage) | Tokens by day, model, project and session, with a chart in Settings |
 
 ## Credits
 
