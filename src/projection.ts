@@ -15,7 +15,7 @@
 
 import type { AssistantMessage, ContentBlock, Message, ToolResultMessage } from '@deepseek-ai/dsh-llm'
 import type { SessionEvent, SessionSeq } from '@deepseek-ai/dsh-session/types'
-import type { SessionMessageProjection, SessionMessageProjectionContext } from '@deepseek-ai/dsh-session/surface'
+import type { SessionMessageProjection, SessionMessageProjectionContext } from '@deepseek-ai/dsh-session'
 import type { GraphOp } from './graph.ts'
 
 /** Identifies one interaction step: one model call plus the tools it requested. */

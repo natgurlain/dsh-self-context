@@ -11,7 +11,9 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createUserMessage, type GenerateOptions } from '@deepseek-ai/dsh-llm'
-import { foldSurface, Session, type SessionId } from '@deepseek-ai/dsh-session'
+import { checkSessionLog, type SessionEvent, type SessionId } from '@deepseek-ai/dsh-session'
+import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
+import { foldSurface, Session } from '@deepseek-ai/dsh-session-store'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { validateStoredEvents } from '@deepseek-ai/dsh-session-persistence'
 import * as JsonlStore from '@deepseek-ai/dsh-session-persistence-jsonl'
@@ -35,6 +37,12 @@ async function openStore(root: string): Promise<any> {
   contexts.push(ctx)
   await ctx.plugin(JsonlStore as never, { root, compression: 'zstd' } as never)
   return (ctx as unknown as { sessionPersistence: unknown }).sessionPersistence
+}
+
+/** A session over logged events, as DSH builds one when it reopens a log. */
+function rebuild(id: string, events: readonly SessionEvent[]): Session {
+  const log = checkSessionLog(brandString<SessionId>(id), undefined, events, undefined, 'snapshot')
+  return Session.fromData(new ArraySessionData(log), { mode: 'create', projections: [...SelfContext.selfContextProjections] })
 }
 
 async function harness(adapter: MockAdapter): Promise<Context> {
@@ -155,7 +163,7 @@ describe('dsh-self-context through the agent loop', () => {
     const live = agent.session.deriveMessages()
     expect(text(live)).not.toContain('SECRET-MARKER')
 
-    const resumed = Session.create(brandString<SessionId>('resumed'), events, undefined, undefined, [...SelfContext.selfContextProjections])
+    const resumed = rebuild('resumed', events)
     expect(resumed.deriveMessages()).toEqual(live)
     const fold = foldSurface(events, [...SelfContext.selfContextProjections])
     expect(text([...fold.projectedMessages.values()])).toContain('[Folded step 1.1] read a: nothing useful')
@@ -205,7 +213,7 @@ describe('dsh-self-context through the agent loop', () => {
     const stored = JSON.parse(JSON.stringify(agent.session.snapshotEvents())) as ReturnType<typeof agent.session.snapshotEvents>
     expect(() => validateStoredEvents({ id: 'sc-disk' } as never, stored as never)).not.toThrow()
     const live = agent.session.deriveMessages()
-    const reloaded = Session.create(brandString<SessionId>('sc-disk-2'), stored, undefined, undefined, [...SelfContext.selfContextProjections])
+    const reloaded = rebuild('sc-disk-2', stored)
     expect(reloaded.deriveMessages()).toEqual(live)
     expect(text(live)).toContain('[Folded step 1.1] read a: pool exhausted -> f')
   })
@@ -251,7 +259,7 @@ describe('dsh-self-context through the agent loop', () => {
     const lines = (await reader.read()).events as never
     await reader.close()
     expect(() => validateStoredEvents({ id: 'sc-old' } as never, lines)).not.toThrow()
-    const reopened = Session.create(brandString<SessionId>('sc-old-2'), lines, undefined, undefined, [...SelfContext.selfContextProjections])
+    const reopened = rebuild('sc-old-2', lines)
     expect(reopened.deriveMessages()).toEqual(live)
     // Running it again changes nothing.
     expect(repair()).toContain('1 clean')
