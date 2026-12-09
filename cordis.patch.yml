@@ -2,7 +2,7 @@
 # Override the config from your profile's cordis.patch.yml by row id.
 - insert:
     - id: self-context
-      name: dsh-self-context
+      name: "@natgurlain/dsh-self-context"
       config:
         instructions: true
         showGraph: true

@@ -18,7 +18,7 @@ concurrency:
 
 env:
   TAG: ${{ github.ref_name }}
-  PACKAGE: 'dsh-self-context'
+  PACKAGE: '@natgurlain/dsh-self-context'
 
 jobs:
   build:

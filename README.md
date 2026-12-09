@@ -2,7 +2,7 @@
 
 # dsh-self-context
 
-[![CI](https://github.com/natgurlain/dsh-self-context/actions/workflows/ci.yml/badge.svg)](https://github.com/natgurlain/dsh-self-context/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/dsh-self-context)](https://www.npmjs.com/package/dsh-self-context)
+[![CI](https://github.com/natgurlain/dsh-self-context/actions/workflows/ci.yml/badge.svg)](https://github.com/natgurlain/dsh-self-context/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/@natgurlain/dsh-self-context)](https://www.npmjs.com/package/@natgurlain/dsh-self-context)
 
 [Self-Context](https://github.com/XMUDeepLIT/Self-Context) ([arXiv:2612.01681](https://arxiv.org/abs/2612.01681)) for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness): the agent keeps a **working graph** of what it has established and **folds** finished steps of its own history into one-line notes, with **lossless unfold**.
 
@@ -45,11 +45,14 @@ tool:      [Result folded into step 1.2.]
 
 ## Install
 
+In the desktop app: **Plugins → Add plugin**, enter `@natgurlain/dsh-self-context`, then **Install**. From a terminal:
+
 ```sh
-dsh plugin --profile <profile> add ./dsh-self-context      # or a tarball from `npm pack`
-dsh --profile <profile> --dump-config                       # shows a "# == dsh-self-context" layer
-dsh --profile <profile> web
+dsh plugin --profile <profile> add @natgurlain/dsh-self-context
+dsh --profile <profile> --dump-config                       # shows a "# == @natgurlain/dsh-self-context" layer
 ```
+
+Up to 0.3.0 the package was on npm as `dsh-self-context`, without the scope. That name gets no new versions: remove it and add `@natgurlain/dsh-self-context`. Conversations that used it keep their notes and folds.
 
 To try it from a dsh source checkout without installing, add a patch file:
 
@@ -90,7 +93,7 @@ It only shows; it never changes what the agent sees. The session panel has a sho
 ## Behaviour and limits
 
 - **Folds are validated twice.** The tool rejects unknown, running, already-folded or duplicate steps with a message to the model. The projection re-validates each fold before Session commits it, so a bad event can't enter the log.
-- **Replay, resume and fork** rebuild the same view from the log. Detached readers pass `selfContextProjections` (exported from `dsh-self-context/projection`) to `foldSurface()`. If the plugin is unloaded, readers see the raw history, so no data is lost.
+- **Replay, resume and fork** rebuild the same view from the log. Detached readers pass `selfContextProjections` (exported from `@natgurlain/dsh-self-context/projection`) to `foldSurface()`. If the plugin is unloaded, readers see the raw history, so no data is lost.
 - **Prompt cache.** Changing an old message ends DeepSeek cache reuse from that point, which is the same trade-off as in the paper. Folding big, finished outputs in batches costs less than folding one step at a time.
 - **Graph snapshots.** Each graph change appends a fresh runtime-context snapshot, and earlier snapshots stay in history marked as superseded. Compaction clears them.
 - **Thinking replay.** Folded assistant messages drop their reasoning blocks and the DeepSeek `replayState` signatures for them. Tool-call ids and names are kept.
