@@ -71,16 +71,27 @@ function requireSession(exec: { agent?: { session: Session } }, tool: string): S
   return exec.agent.session
 }
 
-/** The projection-registry surface shared by dsh 0.2.2 (sync disposer) and 0.2.3+ (awaitable handle). */
+/** The projection-registry surface shared by every supported dsh release. */
 interface ProjectionRegistry {
   register(definition: unknown): unknown
   stateOf(session: Session, key: string): unknown
 }
 
 /**
+ * What awaiting a registration yields: dsh 0.2.3+ resolve a handle reading one
+ * unit's state at a Session cursor (0.3.0 holds the state in `ctx.sessionData`);
+ * dsh 0.2.2 resolve the effect disposer, which carries no reader. The
+ * registry-level `stateOf(session, key)` is deprecated from 0.2.3 on and warns
+ * once per key, so a handle is preferred wherever it exists.
+ */
+interface AwaitedRegistration {
+  stateOf(session: Session): unknown
+}
+
+/**
  * Register a host-only projection unit and return a reader for its state.
- * dsh 0.2.2 returns a disposer and 0.2.3 an awaitable handle; both expose
- * `stateOf(session, key)`, so the reader uses that.
+ * dsh 0.2.2 returns a disposer and 0.2.3+ an awaitable handle; the reader uses
+ * the handle's `stateOf(session)` when present and the registry read otherwise.
  * @param ctx - plugin context.
  * @param definition - projection unit.
  * @returns a state reader that falls back to the empty state.
@@ -90,7 +101,10 @@ async function registerUnit<S>(
   definition: { key: string; init: () => S; apply: (state: S, event: never) => S; stateSchema: unknown; stateVersion: number },
 ): Promise<(session: Session) => S> {
   const registry = ctx.sessionProjections as unknown as ProjectionRegistry
-  await registry.register(definition)
+  const registration = (await registry.register(definition)) as AwaitedRegistration | undefined
+  if (registration !== undefined && typeof registration.stateOf === 'function') {
+    return session => (registration.stateOf(session) as S | undefined) ?? definition.init()
+  }
   return session => (registry.stateOf(session, definition.key) as S | undefined) ?? definition.init()
 }
 
