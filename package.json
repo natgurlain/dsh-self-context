@@ -1,6 +1,6 @@
 {
   "name": "@natgurlain/dsh-self-context",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "description": "Self-Context (arXiv:2612.01681) for DeepSeek Harness: a working graph plus reversible fold/unfold of the agent's own history",
   "keywords": [
     "dsh-plugin",
