@@ -57,6 +57,6 @@ describe('the pane\'s script', () => {
     const note = (id: string, ...parents: string[]) => ({ id, parents })
     const rows = loaded!.exports.nest([note('a'), note('b', 'gone', 'a'), note('c', 'b', 'a'), note('x', 'y'), note('y', 'x'), note('z', 'x')])
     expect(rows.map(row => [row.note.id, row.depth, row.others])).toEqual([['a', 0, []], ['b', 1, []], ['c', 2, ['a']], ['x', 0, ['y']], ['y', 0, ['x']], ['z', 0, ['x']]])
-    expect(loaded!.id).toBe('dsh-self-context')
+    expect(loaded!.id).toBe('@natgurlain/dsh-self-context')
   })
 })
