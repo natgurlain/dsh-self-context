@@ -11,7 +11,7 @@
  * lib/client.js.
  */
 window.__ModuleLoader__.load({
-  id: 'dsh-self-context',
+  id: '@natgurlain/dsh-self-context',
   factory: (require) => {
     const module = { exports: {} }
     const React = require('react')
